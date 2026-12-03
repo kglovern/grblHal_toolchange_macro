@@ -1,0 +1,7 @@
+node_modules
+plugin/ui
+dist
+*.tsbuildinfo
+plugin/vite.config.js
+plugin/vite.config.d.ts
+plugin/dummy-non-existing-folder

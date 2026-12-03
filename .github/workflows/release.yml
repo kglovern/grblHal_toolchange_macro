@@ -1,0 +1,70 @@
+name: Release
+
+# Push a tag like v0.1.0 to build the gSender plugin and publish a release.
+# The tag must match "version" in plugin/gsender-plugin.json and plugin/package.json.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build and release, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+
+      - name: Check versions match the tag
+        run: |
+          MANIFEST_VERSION=$(node -p "require('./gsender-plugin.json').version")
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          if [ "v$MANIFEST_VERSION" != "$TAG" ] || [ "v$PACKAGE_VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match gsender-plugin.json ($MANIFEST_VERSION) and package.json ($PACKAGE_VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$MANIFEST_VERSION" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run build
+
+      - name: Package plugin zip
+        run: |
+          mkdir -p ../dist
+          ZIP="../dist/grblhal-tc-setup-$VERSION.zip"
+          zip -r "$ZIP" gsender-plugin.json ui
+          cp ../tc.macro ../dist/tc.macro
+          unzip -l "$ZIP"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" ./* --clobber
+          else
+            gh release create "$TAG" ./* --title "$TAG" --generate-notes
+          fi
